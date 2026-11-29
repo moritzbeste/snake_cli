@@ -1,4 +1,4 @@
-use std::{io, time::Duration};
+use std::{io, process::ExitCode};
 
 use crossterm::{
     event::{self, Event, KeyCode},
@@ -8,13 +8,38 @@ use crossterm::{
     style::{Color},
 };
 
+mod args;
 mod utility;
 mod world;
 mod hamilton;
 mod snake_hamilton;
 use world::{World, GameState};
 
-fn main() -> Result<(), io::Error> {
+fn main() -> ExitCode {
+    // ============================================ Parse Arguments ============================================
+    let args: args::Args = match args::parse(std::env::args().skip(1)) {
+        Ok(args::Parsed::Run(a)) => a,
+        Ok(args::Parsed::Help) => {
+            print!("{}", args::USAGE);
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("snake: {e}\nTry 'snake --help'.");
+            return ExitCode::from(2);
+        }
+    };
+    // =========================================================================================================
+
+    match run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("snake: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: args::Args) -> Result<(), io::Error> {
     let (w, h) = size()?;
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -23,12 +48,12 @@ fn main() -> Result<(), io::Error> {
     execute!(stdout, Clear(ClearType::All)).unwrap();
 
     // ============================================ Hyperparameters ============================================
-    let sleep_ms: u64 = 5;
+    let step_delay = args.step_delay;
     let n_parts: usize = 3;
     let color_snake: Color = Color::Green;
     let color_food:  Color = Color::Yellow;
     let color_reset: Color = Color::Reset;
-    let auto_replay: bool = false;
+    let auto_replay: bool = args.auto_replay;
     // =========================================================================================================
 
     // ============================================== Build World ==============================================
@@ -56,7 +81,7 @@ fn main() -> Result<(), io::Error> {
         }
 
         // handle input
-        if event::poll(Duration::from_millis(sleep_ms))? {
+        if event::poll(step_delay)? {
             if let Event::Key(key) = event::read()? {
                 if key.code == KeyCode::Char('q') {
                     final_state = GameState::Interrupt;

@@ -5,6 +5,12 @@ crossterm = "0.27"
 rand = "0.8"
 queues = "1.0.2"
 
+Usage:
+snake                  play one game at the default speed (200 steps per second), then exit
+snake --speed 30       slower: 30 steps per second
+snake --autoplay       start a new game whenever one ends
+snake --help           show all options
+Press q to quit.
+
 TODO:
--support passing hyperparameters through the command line
 -support different strategies
