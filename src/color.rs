@@ -245,10 +245,10 @@ pub fn hsv_to_rgb(h_deg: f64, s: f64, v: f64) -> (u8, u8, u8) {
     )
 }
 
-fn lerp_stops(stops: &[(u8, u8, u8)], t: f64) -> Color {
+fn lerp_stops<const N: usize>(stops: &[(u8, u8, u8); N], t: f64) -> Color {
     let t = t.clamp(0.0, 1.0);
-    let scaled = t * (stops.len() - 1) as f64;
-    let idx = (scaled.floor() as usize).min(stops.len() - 2);
+    let scaled = t * (N - 1) as f64;
+    let idx = (scaled.floor() as usize).min(N - 2);
     let local = scaled - idx as f64;
     let (r0, g0, b0) = stops[idx];
     let (r1, g1, b1) = stops[idx + 1];

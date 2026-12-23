@@ -9,6 +9,7 @@ snake                          play one game at the default speed (200 steps per
 snake --strategy cell-tree     use the dynamic Cell Tree strategy (default: hamilton)
 snake --color rainbow          use a multicolor scheme (or green, cyan, fire, ocean, hue:200, ...)
 snake --speed 30               slower: 30 steps per second
+snake --speed max              uncapped speed (no delay between steps)
 snake --autoplay               start a new game whenever one ends
 snake --help                   show all options and color schemes
 Press q or Ctrl+C to quit.

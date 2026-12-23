@@ -73,7 +73,7 @@ impl Renderer {
             queue!(self.buf, ResetColor)?;
         }
 
-        out.write_all(&self.buf)?;
+        out.write_all(self.buf.as_slice())?;
         out.flush()?;
         Ok(2)
     }
@@ -129,7 +129,7 @@ impl Renderer {
             queue!(self.buf, ResetColor)?;
         }
 
-        out.write_all(&self.buf)?;
+        out.write_all(self.buf.as_slice())?;
         out.flush()?;
         Ok(drawn)
     }
@@ -146,7 +146,7 @@ impl Renderer {
         self.buf.clear();
         // Synchronized update prevents mid-frame tearing on supporting terminals
         // and is safely ignored by terminals that do not implement DEC mode 2026.
-        self.buf.extend_from_slice(b"\x1b[?2026h");
+        self.buf.extend_from_slice("\x1b[?2026h".as_bytes());
 
         let mut cursor: Option<Uvec2> = None;
         let mut last_fg: Option<Color> = None;
@@ -198,9 +198,9 @@ impl Renderer {
         if last_fg.is_some() {
             queue!(self.buf, ResetColor)?;
         }
-        self.buf.extend_from_slice(b"\x1b[?2026l");
+        self.buf.extend_from_slice("\x1b[?2026l".as_bytes());
 
-        out.write_all(&self.buf)?;
+        out.write_all(self.buf.as_slice())?;
         out.flush()?;
         Ok(drawn)
     }
@@ -238,7 +238,7 @@ impl Renderer {
 mod tests {
     use super::*;
 
-    fn make_body(coords: &[(usize, usize)]) -> VecDeque<BodySegment> {
+    fn make_body<const N: usize>(coords: &[(usize, usize); N]) -> VecDeque<BodySegment> {
         // `coords[0]` is head, `coords[last]` is tail
         coords
             .iter()

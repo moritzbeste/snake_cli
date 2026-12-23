@@ -1,7 +1,7 @@
 use std::{
     io,
     process::ExitCode,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use crossterm::{
@@ -113,18 +113,29 @@ fn run(args: args::Args) -> io::Result<()> {
             }
         }
 
-        // handle input until the next step deadline
-        let deadline = Instant::now() + step_delay;
+        // handle input until the next step deadline (or non-blocking when delay is zero)
         let mut interrupted = false;
-        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-            if !event::poll(remaining)? {
-                break;
+        if step_delay.is_zero() {
+            while event::poll(Duration::ZERO)? {
+                if let Event::Key(key) = event::read()?
+                    && is_quit_key(key.code, key.modifiers)
+                {
+                    interrupted = true;
+                    break;
+                }
             }
-            if let Event::Key(key) = event::read()?
-                && is_quit_key(key.code, key.modifiers)
-            {
-                interrupted = true;
-                break;
+        } else {
+            let deadline = Instant::now() + step_delay;
+            while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+                if !event::poll(remaining)? {
+                    break;
+                }
+                if let Event::Key(key) = event::read()?
+                    && is_quit_key(key.code, key.modifiers)
+                {
+                    interrupted = true;
+                    break;
+                }
             }
         }
         if interrupted {

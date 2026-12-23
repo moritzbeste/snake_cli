@@ -123,7 +123,7 @@ impl SnakeCellTree {
 
         // Build an initial valid spanning tree on the macro-grid.
         solver.active_tree = solver.build_initial_tree();
-        let facing = solver.dir_from(&solver.active_tree, start);
+        let facing = solver.dir_from(solver.active_tree.as_slice(), start);
 
         for _ in 0..n_parts {
             solver
@@ -173,7 +173,7 @@ impl SnakeCellTree {
             self.plan.clear();
             self.plan_target = None;
             // Next food is not known yet; follow our verified active spanning tree.
-            self.dir_from(&self.active_tree, new_pos)
+            self.dir_from(self.active_tree.as_slice(), new_pos)
         } else {
             self.choose_next_direction(new_pos, food_coordinates)
         };
@@ -209,7 +209,7 @@ impl SnakeCellTree {
         }
 
         // Compute the guaranteed upper-bound distance along our active spanning tree.
-        let current_tree_dist = self.cycle_distance(&self.active_tree, head, food);
+        let current_tree_dist = self.cycle_distance(self.active_tree.as_slice(), head, food);
 
         // 2. Try to find a verified multi-step right-hand-driving plan straight to `food`
         //    that finishes in <= current_tree_dist steps (so remaining steps strictly drop).
@@ -224,7 +224,7 @@ impl SnakeCellTree {
 
         // 3. Fallback: dynamic spanning-tree re-optimization with strict monotonicity.
         //    Keeping `active_tree` always achieves `current_tree_dist - 1`.
-        let fallback_dir = self.dir_from(&self.active_tree, head);
+        let fallback_dir = self.dir_from(self.active_tree.as_slice(), head);
         let mut best_dir = fallback_dir;
         let mut best_tree: Option<Vec<bool>> = None;
         let mut best_dist = current_tree_dist - 1;
@@ -237,13 +237,18 @@ impl SnakeCellTree {
 
             if let Some((edge_in, edge_out, post_tail)) =
                 self.simulate_single_step_constraints(next_pos, will_eat)
-                && let Some(candidate_tree) =
-                    self.build_food_directed_tree(&edge_in, &edge_out, next_pos, food, post_tail)
+                && let Some(candidate_tree) = self.build_food_directed_tree(
+                    edge_in.as_slice(),
+                    edge_out.as_slice(),
+                    next_pos,
+                    food,
+                    post_tail,
+                )
             {
                 let dist = if will_eat {
                     0
                 } else {
-                    self.cycle_distance(&candidate_tree, next_pos, food)
+                    self.cycle_distance(candidate_tree.as_slice(), next_pos, food)
                 };
                 if dist < best_dist {
                     best_dist = dist;
@@ -301,7 +306,8 @@ impl SnakeCellTree {
 
         // Compute connected components of long-lived `edge_in` edges for cycle-aware search.
         let est_dist = Self::manhattan(head, food);
-        let long_lived_comps = self.macro_components_from_edge_times(&edge_in_until, est_dist);
+        let long_lived_comps =
+            self.macro_components_from_edge_times(edge_in_until.as_slice(), est_dist);
 
         // Try 3 lightweight A* variants:
         // 0: Pure shortest right-hand-driving path
@@ -313,10 +319,10 @@ impl SnakeCellTree {
                 food,
                 max_len,
                 variant,
-                &vacate_time,
-                &edge_in_until,
-                &edge_out_until,
-                &long_lived_comps,
+                vacate_time.as_slice(),
+                edge_in_until.as_slice(),
+                edge_out_until.as_slice(),
+                long_lived_comps.as_slice(),
                 body_len,
             ) && let Some(post_tree) = self.simulate_and_verify(&path, food)
             {
@@ -476,7 +482,7 @@ impl SnakeCellTree {
         }
 
         let (edge_in, edge_out) = self.extract_constraints_from_coords(&sim_body)?;
-        self.build_any_spanning_tree(&edge_in, &edge_out)
+        self.build_any_spanning_tree(edge_in.as_slice(), edge_out.as_slice())
     }
 
     fn simulate_single_step_constraints(
@@ -611,7 +617,7 @@ impl SnakeCellTree {
         let tail_cell = self.cidx_of(tail);
 
         let mut best_tree = base_tree;
-        let mut best_dist = self.cycle_distance(&best_tree, head, food);
+        let mut best_dist = self.cycle_distance(best_tree.as_slice(), head, food);
 
         // Candidate 1: Shortest macro-path head->food, then attach remaining cells from tail.
         // Candidate 2: Shortest macro-path head->food, then attach remaining cells from food.
@@ -623,14 +629,15 @@ impl SnakeCellTree {
             (true, food_cell, tail_cell),
             (false, tail_cell, food_cell),
         ] {
+            let preferred: &[usize] = if use_path { path_edges.as_slice() } else { [].as_slice() };
             if let Some(tree) = self.complete_tree_seeded(
                 edge_in,
                 edge_out,
-                if use_path { &path_edges } else { &[] },
+                preferred,
                 primary_seed,
                 secondary_seed,
             ) {
-                let dist = self.cycle_distance(&tree, head, food);
+                let dist = self.cycle_distance(tree.as_slice(), head, food);
                 if dist < best_dist {
                     best_dist = dist;
                     best_tree = tree;
@@ -954,8 +961,8 @@ mod tests {
     use rand::{SeedableRng, seq::IteratorRandom};
     use std::collections::HashSet;
 
-    fn simulate_game(
-        mut strategy: Box<dyn SnakeStrategy>,
+    fn simulate_game<S: SnakeStrategy>(
+        mut strategy: S,
         w: usize,
         h: usize,
         seed: u64,
@@ -1017,7 +1024,7 @@ mod tests {
             let size = Uvec2 { x: w, y: h };
             let start = Uvec2 { x: 1, y: h / 2 };
             for seed in 0..5 {
-                let solver = Box::new(SnakeCellTree::new(start, 3, size));
+                let solver = SnakeCellTree::new(start, 3, size);
                 let (_steps, max_per_food) = simulate_game(solver, w, h, seed);
                 // Hard guarantee: every apple eaten in <= W * H steps (zero stalling).
                 assert!(
@@ -1039,10 +1046,8 @@ mod tests {
         let mut cell_tree_total = 0usize;
 
         for seed in 0..games {
-            let (h_steps, _) =
-                simulate_game(Box::new(SnakeHamilton::new(start, 3, size)), w, h, seed);
-            let (c_steps, c_max) =
-                simulate_game(Box::new(SnakeCellTree::new(start, 3, size)), w, h, seed);
+            let (h_steps, _) = simulate_game(SnakeHamilton::new(start, 3, size), w, h, seed);
+            let (c_steps, c_max) = simulate_game(SnakeCellTree::new(start, 3, size), w, h, seed);
             assert!(c_max <= w * h);
             hamilton_total += h_steps;
             cell_tree_total += c_steps;
@@ -1067,10 +1072,8 @@ mod tests {
             let mut c_max_food = 0usize;
 
             for seed in 0..games {
-                let (hs, hm) =
-                    simulate_game(Box::new(SnakeHamilton::new(start, 3, size)), w, h, seed);
-                let (cs, cm) =
-                    simulate_game(Box::new(SnakeCellTree::new(start, 3, size)), w, h, seed);
+                let (hs, hm) = simulate_game(SnakeHamilton::new(start, 3, size), w, h, seed);
+                let (cs, cm) = simulate_game(SnakeCellTree::new(start, 3, size), w, h, seed);
                 h_sum += hs;
                 c_sum += cs;
                 h_max_food = h_max_food.max(hm);

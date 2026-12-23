@@ -1,7 +1,7 @@
 use crate::{
     color::ColorScheme,
     render::Renderer,
-    strategy::{SnakeStrategy, StrategyKind},
+    strategy::{SnakeSolver, SnakeStrategy, StrategyKind},
     utility::Uvec2,
 };
 use rand::{prelude::IteratorRandom, thread_rng};
@@ -13,7 +13,7 @@ pub struct World {
     n_steps: u64,
     n_parts: u64,
     empty: HashSet<Uvec2>,
-    snake: Box<dyn SnakeStrategy>,
+    snake: SnakeSolver,
     renderer: Renderer,
     food_pos: Uvec2,
 }

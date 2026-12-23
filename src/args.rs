@@ -10,9 +10,9 @@ USAGE
   snake [OPTIONS]
 
 OPTIONS
-  -s, --speed <N>          steps per second                  (default 200)
-      --strategy <NAME>    hamilton | cell-tree              (default hamilton)
-  -c, --color <SCHEME>     color scheme (see below)          (default green)
+  -s, --speed <N|max>      steps per second, or 'max' for no delay (default 200)
+      --strategy <NAME>    hamilton | cell-tree                    (default hamilton)
+  -c, --color <SCHEME>     color scheme (see below)                (default green)
   -a, --autoplay           start a new game whenever one ends
   -h, --help               show this help
 
@@ -54,7 +54,7 @@ pub enum Parsed {
 }
 
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Parsed, String> {
-    let mut speed: f64 = DEFAULT_SPEED;
+    let mut step_delay = Duration::from_secs_f64(1.0 / DEFAULT_SPEED);
     let mut auto_replay: bool = false;
     let mut strategy = StrategyKind::default();
     let mut color = ColorScheme::default();
@@ -71,32 +71,38 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Parsed, String> 
             "-a" | "--autoplay" => auto_replay = true,
             "-s" | "--speed" => {
                 let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
-                speed = parse_speed(&value)?;
+                step_delay = parse_speed(value.as_str())?;
             }
             "--strategy" => {
                 let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
-                strategy = StrategyKind::parse(&value)?;
+                strategy = StrategyKind::parse(value.as_str())?;
             }
             "-c" | "--color" => {
                 let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
-                color = ColorScheme::parse(&value)?;
+                color = ColorScheme::parse(value.as_str())?;
             }
             _ => return Err(format!("unknown argument '{arg}'")),
         }
     }
 
     Ok(Parsed::Run(Args {
-        step_delay: Duration::from_secs_f64(1.0 / speed),
+        step_delay,
         auto_replay,
         strategy,
         color,
     }))
 }
 
-fn parse_speed(value: &str) -> Result<f64, String> {
-    match value.trim().parse::<f64>() {
-        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
-        _ => Err(format!("speed must be a positive number of steps per second, got '{value}'")),
+fn parse_speed(value: &str) -> Result<Duration, String> {
+    let trimmed = value.trim();
+    if trimmed.eq_ignore_ascii_case("max") {
+        return Ok(Duration::ZERO);
+    }
+    match trimmed.parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(Duration::from_secs_f64(1.0 / v)),
+        _ => Err(format!(
+            "speed must be a positive number of steps per second or 'max', got '{value}'"
+        )),
     }
 }
 
@@ -104,7 +110,7 @@ fn parse_speed(value: &str) -> Result<f64, String> {
 mod tests {
     use super::*;
 
-    fn run(args: &[&str]) -> Result<Parsed, String> {
+    fn run<const N: usize>(args: &[&str; N]) -> Result<Parsed, String> {
         parse(args.iter().map(|s| s.to_string()))
     }
 
@@ -139,6 +145,10 @@ mod tests {
         assert_eq!(a.step_delay, Duration::from_millis(400));
         assert_eq!(a.strategy, StrategyKind::Hamilton);
         assert_eq!(a.color, ColorScheme::MonoHue(210.0));
+        let Ok(Parsed::Run(max_a)) = run(&["--speed", "max"]) else { panic!() };
+        assert_eq!(max_a.step_delay, Duration::ZERO);
+        let Ok(Parsed::Run(max_b)) = run(&["-s", "MAX"]) else { panic!() };
+        assert_eq!(max_b.step_delay, Duration::ZERO);
         assert_eq!(run(&["-h"]), Ok(Parsed::Help));
     }
 
