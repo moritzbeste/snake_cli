@@ -8,7 +8,6 @@ use crossterm::{
     cursor::{Hide, Show},
     event::{self, Event, KeyCode, KeyModifiers},
     execute,
-    style::Color,
     terminal::{
         Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
         enable_raw_mode, size,
@@ -16,8 +15,12 @@ use crossterm::{
 };
 
 mod args;
+mod color;
 mod hamilton;
+mod render;
+mod snake_cell_tree;
 mod snake_hamilton;
+mod strategy;
 mod utility;
 mod world;
 use world::{GameState, World};
@@ -90,14 +93,11 @@ fn run(args: args::Args) -> io::Result<()> {
     // ============================================ Hyperparameters ============================================
     let step_delay = args.step_delay;
     let n_parts = 3;
-    let color_snake = Color::Green;
-    let color_food = Color::Yellow;
-    let color_reset = Color::Reset;
     let auto_replay = args.auto_replay;
     // =========================================================================================================
 
     // ============================================== Build World ==============================================
-    let mut world = World::new(width, height, n_parts, color_snake, color_food, color_reset)?;
+    let mut world = World::new(width, height, n_parts, args.strategy, args.color)?;
     // =========================================================================================================
 
     // =============================================== Game Loop ===============================================
@@ -107,7 +107,7 @@ fn run(args: args::Args) -> io::Result<()> {
         if state != GameState::Running {
             execute!(stdout, Clear(ClearType::All))?;
             if auto_replay {
-                world = World::new(width, height, n_parts, color_snake, color_food, color_reset)?;
+                world = World::new(width, height, n_parts, args.strategy, args.color)?;
             } else {
                 break state;
             }

@@ -1,18 +1,40 @@
 use std::time::Duration;
 
+use crate::color::ColorScheme;
+use crate::strategy::StrategyKind;
+
 pub const USAGE: &str = "\
-snake - watch a snake play itself by loosely following a hamiltonian cycle
+snake - watch a snake play itself using pluggable AI strategies
 
 USAGE
   snake [OPTIONS]
 
 OPTIONS
-  -s, --speed <N>   steps per second                         (default 200)
-  -a, --autoplay    start a new game whenever one ends
-  -h, --help        show this help
+  -s, --speed <N>          steps per second                  (default 200)
+      --strategy <NAME>    hamilton | cell-tree              (default hamilton)
+  -c, --color <SCHEME>     color scheme (see below)          (default green)
+  -a, --autoplay           start a new game whenever one ends
+  -h, --help               show this help
+
+COLOR SCHEMES
+  Monocolor (fast: updates only head, tail, and food each frame):
+    green, cyan, blue, magenta, red, yellow, white
+    hue:<0-360>            custom HSV hue angle (e.g. hue:200)
+
+  Multicolor (full-body RGB gradient: redraws changed segments each frame):
+    rainbow                flowing 360° rainbow spectrum
+    pastel                 soft 360° pastel rainbow spectrum
+    neon                   electric cyan -> violet -> hot pink
+    fire                   white-hot yellow -> orange -> crimson
+    ocean                  ice aqua -> teal -> deep cobalt
+    forest                 bright lime -> emerald -> deep pine
+    sunset                 golden amber -> coral -> twilight purple
+    fade                   bright green head fading to dark tail
+    fade:<0-360>           bright-to-dark fade at custom HSV hue (e.g. fade:280)
+    pulse                  travelling brightness wave along the body
 
 KEYS
-  q, Ctrl+C         quit
+  q, Ctrl+C                quit
 ";
 
 pub const DEFAULT_SPEED: f64 = 200.0;
@@ -21,6 +43,8 @@ pub const DEFAULT_SPEED: f64 = 200.0;
 pub struct Args {
     pub step_delay: Duration,
     pub auto_replay: bool,
+    pub strategy: StrategyKind,
+    pub color: ColorScheme,
 }
 
 #[derive(Debug, PartialEq)]
@@ -32,6 +56,8 @@ pub enum Parsed {
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Parsed, String> {
     let mut speed: f64 = DEFAULT_SPEED;
     let mut auto_replay: bool = false;
+    let mut strategy = StrategyKind::default();
+    let mut color = ColorScheme::default();
 
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -47,11 +73,24 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Parsed, String> 
                 let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
                 speed = parse_speed(&value)?;
             }
+            "--strategy" => {
+                let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
+                strategy = StrategyKind::parse(&value)?;
+            }
+            "-c" | "--color" => {
+                let value = inline.or_else(|| args.next()).ok_or(format!("{flag} needs a value"))?;
+                color = ColorScheme::parse(&value)?;
+            }
             _ => return Err(format!("unknown argument '{arg}'")),
         }
     }
 
-    Ok(Parsed::Run(Args { step_delay: Duration::from_secs_f64(1.0 / speed), auto_replay }))
+    Ok(Parsed::Run(Args {
+        step_delay: Duration::from_secs_f64(1.0 / speed),
+        auto_replay,
+        strategy,
+        color,
+    }))
 }
 
 fn parse_speed(value: &str) -> Result<f64, String> {
@@ -71,16 +110,35 @@ mod tests {
 
     #[test]
     fn defaults_match_the_old_hyperparameters() {
-        let expected = Args { step_delay: Duration::from_millis(5), auto_replay: false };
+        let expected = Args {
+            step_delay: Duration::from_millis(5),
+            auto_replay: false,
+            strategy: StrategyKind::Hamilton,
+            color: ColorScheme::Green,
+        };
         assert_eq!(run(&[]), Ok(Parsed::Run(expected)));
     }
 
     #[test]
     fn parses_flags() {
-        let expected = Args { step_delay: Duration::from_millis(20), auto_replay: true };
-        assert_eq!(run(&["--speed", "50", "-a"]), Ok(Parsed::Run(expected)));
-        let Ok(Parsed::Run(a)) = run(&["--speed=2.5"]) else { panic!() };
+        let expected = Args {
+            step_delay: Duration::from_millis(20),
+            auto_replay: true,
+            strategy: StrategyKind::CellTree,
+            color: ColorScheme::Rainbow,
+        };
+        assert_eq!(
+            run(&["--speed", "50", "-a", "--strategy", "cell-tree", "--color", "rainbow"]),
+            Ok(Parsed::Run(expected))
+        );
+        let Ok(Parsed::Run(a)) =
+            run(&["--speed=2.5", "--strategy=hamilton", "-c", "hue:210"])
+        else {
+            panic!()
+        };
         assert_eq!(a.step_delay, Duration::from_millis(400));
+        assert_eq!(a.strategy, StrategyKind::Hamilton);
+        assert_eq!(a.color, ColorScheme::MonoHue(210.0));
         assert_eq!(run(&["-h"]), Ok(Parsed::Help));
     }
 
@@ -89,6 +147,11 @@ mod tests {
         assert!(run(&["--speed"]).is_err());
         assert!(run(&["--speed", "0"]).is_err());
         assert!(run(&["--speed", "fast"]).is_err());
+        assert!(run(&["--strategy"]).is_err());
+        assert!(run(&["--strategy", "unknown"]).is_err());
+        assert!(run(&["--color"]).is_err());
+        assert!(run(&["--color", "ultraviolet"]).is_err());
+        assert!(run(&["--color", "hue:999"]).is_err());
         assert!(run(&["--bogus"]).is_err());
     }
 }

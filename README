@@ -1,15 +1,20 @@
-This is an implementation of the iconic snake game as a visual CLI tool, solved by loosely following a hamiltonian cycle. 
+This is an implementation of the iconic snake game as a visual CLI tool, solved using pluggable AI strategies (defaulting to loosely following a Hamiltonian cycle, with an optional dynamic Cell Tree solver).
 
 Dependencies:
 crossterm = "0.27"
 rand = "0.8"
 
 Usage:
-snake                  play one game at the default speed (200 steps per second), then exit
-snake --speed 30       slower: 30 steps per second
-snake --autoplay       start a new game whenever one ends
-snake --help           show all options
+snake                          play one game at the default speed (200 steps per second), then exit
+snake --strategy cell-tree     use the dynamic Cell Tree strategy (default: hamilton)
+snake --color rainbow          use a multicolor scheme (or green, cyan, fire, ocean, hue:200, ...)
+snake --speed 30               slower: 30 steps per second
+snake --autoplay               start a new game whenever one ends
+snake --help                   show all options and color schemes
 Press q or Ctrl+C to quit.
 
-TODO:
--support different strategies
+Visualization:
+Open docs/cell_tree_visualization.html in a browser for an interactive walkthrough of the Cell Tree strategy.
+
+Benchmark:
+cargo test --release benchmark_hamilton_vs_cell_tree -- --ignored --nocapture

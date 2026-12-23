@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::hamilton::Hamilton;
+use crate::strategy::SnakeStrategy;
 use crate::utility::{BodySegment, Direction, Uvec2};
 
 pub struct SnakeHamilton {
@@ -114,6 +115,24 @@ impl SnakeHamilton {
 
     fn peek_tail(&self) -> &BodySegment {
         self.body.back().unwrap()
+    }
+}
+
+impl SnakeStrategy for SnakeHamilton {
+    fn step(&mut self, food_coordinates: Uvec2) -> (Option<Uvec2>, Uvec2) {
+        SnakeHamilton::step(self, food_coordinates)
+    }
+
+    fn peek_head(&self) -> &BodySegment {
+        SnakeHamilton::peek_head(self)
+    }
+
+    fn body(&self) -> &VecDeque<BodySegment> {
+        &self.body
+    }
+
+    fn get_length(&self) -> usize {
+        SnakeHamilton::get_length(self)
     }
 }
 
