@@ -12,7 +12,7 @@ OPTIONS
   -h, --help        show this help
 
 KEYS
-  q                 quit
+  q, Ctrl+C         quit
 ";
 
 pub const DEFAULT_SPEED: f64 = 200.0;

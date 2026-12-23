@@ -1,9 +1,6 @@
-use std::vec;
-
-use crate::utility::{Uvec2, Direction};
+use crate::utility::{Direction, Uvec2};
 use rand::Rng;
-use rand::seq::{SliceRandom};
-
+use rand::seq::IteratorRandom;
 
 pub struct Hamilton {
     size: Uvec2,
@@ -14,93 +11,86 @@ pub struct Hamilton {
 
 impl Hamilton {
     pub fn new(size: Uvec2) -> Self {
-        let spanning_tree_size = Uvec2 { x: size.x / 2, y: size.y / 2};
+        let spanning_tree_size = Uvec2 { x: size.x / 2, y: size.y / 2 };
         let mut spanning_tree = SpanningTree::new(spanning_tree_size);
         spanning_tree.build();
-        let cycle: Vec<usize> = vec![0; (size.x * size.y) as usize];
-        Self { size: size, len: size.x * size.y, spanning_tree: spanning_tree, cycle:cycle }
+        let len = size.x * size.y;
+        let cycle = vec![0; len];
+        Self { size, len, spanning_tree, cycle }
     }
 
     pub fn build(&mut self) {
-        let total_size: usize = self.size.x * self.size.y;
-        let turn_priority: Vec<fn(Direction) -> Direction> = vec![Direction::right_of, Direction::identity, Direction::left_of];
-        let mut current_coordinates: Uvec2 = Uvec2 { x: 0, y: 0 };
-        let mut current_facing: Direction = Direction::Up;
-        let mut current_member: usize = 1;
-        while current_member < total_size {
+        let turn_priority: [fn(Direction) -> Direction; 3] = [
+            Direction::right_of,
+            Direction::identity,
+            Direction::left_of,
+        ];
+        let mut current_coordinates = Uvec2 { x: 0, y: 0 };
+        let mut current_facing = Direction::Up;
+        for current_member in 1..self.len {
             // attempt to turn right, then straight, then left to hug the SpanningTree wall
-            for i in 0..3 {
-                let turn = turn_priority[i](current_facing);
+            for turn_fn in turn_priority {
+                let turn = turn_fn(current_facing);
                 if self.check_direction(turn, &current_coordinates) {
                     current_facing = turn;
                     break;
                 }
             }
-            let option = current_coordinates.add_delta(current_facing, &self.size);
-            current_coordinates = match option {
-                Option::None => panic!("Invalid Step executed!"),
-                Option::Some(x) => x,
-            };
+            current_coordinates = current_coordinates
+                .add_delta(current_facing, &self.size)
+                .expect("Invalid step executed while building Hamiltonian cycle");
             self.set_member(current_coordinates, current_member);
-            current_member += 1;
         }
     }
 
     fn check_direction(&self, turn: Direction, current_coordinates: &Uvec2) -> bool {
-        let to_option: Option<Uvec2> = current_coordinates.add_delta(turn, &self.size);
-        let to_coordinates = match to_option {
-            Option::None => return false,
-            Option::Some(ref c) => c,
+        let Some(to_coordinates) = current_coordinates.add_delta(turn, &self.size) else {
+            return false;
         };
 
-        let option: Option<Uvec2> = self.edge_to_check(current_coordinates, to_coordinates);
-        let to_node: Uvec2 = match option {
-            Option::None => return true,
-            Option::Some(x) => x,
+        let Some(to_node) = self.edge_to_check(current_coordinates, &to_coordinates) else {
+            return true;
         };
-        let current_node: &CellNode = self.spanning_tree.get(Uvec2 { x: current_coordinates.x / 2, y: current_coordinates.y / 2 });
+        let current_node = self.spanning_tree.get(Uvec2 {
+            x: current_coordinates.x / 2,
+            y: current_coordinates.y / 2,
+        });
         !current_node.has_edge(&to_node)
     }
 
     fn edge_to_check(&self, from: &Uvec2, to: &Uvec2) -> Option<Uvec2> {
-        let from_tile: Uvec2 = Uvec2 { x: from.x / 2, y: from.y / 2 };
-        let to_tile:   Uvec2 = Uvec2 { x: to.x / 2,   y: to.y / 2 };
+        let from_tile = Uvec2 { x: from.x / 2, y: from.y / 2 };
+        let to_tile = Uvec2 { x: to.x / 2, y: to.y / 2 };
 
         if from_tile == to_tile {
-            let from_pos: Uvec2 = Uvec2 { x: from.x % 2, y: from.y % 2 };
-            let to_pos:   Uvec2 = Uvec2 { x: to.x % 2,   y: to.y % 2 };
+            let from_pos = Uvec2 { x: from.x % 2, y: from.y % 2 };
+            let to_pos = Uvec2 { x: to.x % 2, y: to.y % 2 };
 
             let dx = to_pos.x as isize - from_pos.x as isize;
             let dy = to_pos.y as isize - from_pos.y as isize;
 
-            let dir: Direction = match (dx, dy) {
-                (0, _y) if from_pos.x == 0 => Direction::Left,
-                (0, _y) if from_pos.x == 1 => Direction::Right,
-                (_x, 0) if from_pos.y == 0 => Direction::Up,
-                (_x, 0) if from_pos.y == 1 => Direction::Down,
-                _ => panic!("Invalid Step Tested!"),
+            let dir = match (dx, dy) {
+                (0, _) if from_pos.x == 0 => Direction::Left,
+                (0, _) if from_pos.x == 1 => Direction::Right,
+                (_, 0) if from_pos.y == 0 => Direction::Up,
+                (_, 0) if from_pos.y == 1 => Direction::Down,
+                _ => panic!("Invalid step tested"),
             };
 
-            let check_option = from_tile.add_delta(dir, &self.spanning_tree.size);
-            match check_option {
-                Option::None => return Option::None,
-                Option::Some(c) => return Option::Some(c),
-            };
+            return from_tile.add_delta(dir, &self.spanning_tree.size);
         }
-        Option::None
+        None
     }
 
     #[allow(dead_code)]
     pub fn print(&self) {
-        let mut count = 0;
-        let length: usize = self.size.x * self.size.y;
         for i in 0..self.cycle.len() {
             let coordinates = Uvec2 { x: i % self.size.x, y: i / self.size.x };
-            let mut v: Vec<bool> = Vec::new();
+            let mut v = Vec::with_capacity(4);
             for d in Direction::ALL {
                 let b = match coordinates.add_delta(d, &self.size) {
-                    Option::None => false,
-                    Option::Some(pos) => self.is_prev_or_next(length, pos, i),
+                    None => false,
+                    Some(pos) => self.is_prev_or_next(pos, i),
                 };
                 v.push(b);
             }
@@ -113,41 +103,39 @@ impl Hamilton {
                 [true, true, false, false] => '─',
                 _ => ' ',
             };
-            print!("{}", c);
-            if count % self.size.x == self.size.x - 1 {
-                print!("\n");
+            print!("{c}");
+            if i % self.size.x == self.size.x - 1 {
+                println!();
             }
-
-            count += 1;
         }
     }
 
     #[allow(dead_code)]
-    fn is_prev_or_next(&self, length: usize, current: Uvec2, target: usize) -> bool {
-        let current_index = current.y * self.size.x + current.x;
-        let p = self.cycle[target] as i32 - 1;
-        let prev;
-        if p < 0 { prev = length - 1; }
-        else { prev = p as usize }
-        let n = self.cycle[target] + 1;
-        let next;
-        if n >= length { next = 0; }
-        else { next = n; }
-        self.cycle[current_index] == prev || self.cycle[current_index] == next
+    fn is_prev_or_next(&self, current: Uvec2, target: usize) -> bool {
+        let current_member = self.get_member(current);
+        let target_member = self.cycle[target];
+        self.is_next(target_member, current_member) || self.is_next(current_member, target_member)
     }
 
     pub fn is_next(&self, current: usize, is_next: usize) -> bool {
         is_next == (current + 1) % self.len
     }
 
+    pub fn cycle_distance(&self, from: usize, to: usize) -> usize {
+        if to >= from {
+            to - from
+        } else {
+            self.len - from + to
+        }
+    }
+
     pub fn is_between(&self, bound1: usize, bound2: usize, index: usize) -> bool {
         if bound1 > bound2 {
             index >= bound2 && index <= bound1
-        }
-        else {
+        } else {
             index >= bound2 || index <= bound1
         }
-    } 
+    }
 
     pub fn get_member(&self, pos: Uvec2) -> usize {
         self.cycle[pos.y * self.size.x + pos.x]
@@ -160,140 +148,121 @@ impl Hamilton {
 
 struct SpanningTree {
     size: Uvec2,
-    length: usize,
     nodes: Vec<Option<CellNode>>,
-    visited: Vec<bool>,
 }
 
 impl SpanningTree {
     fn new(size: Uvec2) -> Self {
-        let length = size.x * size.y;
-        let nodes: Vec<Option<CellNode>> = (0..length).map(|_| Option::None).collect();
-        let visited: Vec<bool> = vec![false; length];
-        Self { size: size, length: length, nodes: nodes, visited: visited }
+        let nodes = vec![None; size.x * size.y];
+        Self { size, nodes }
+    }
+
+    fn index(&self, coordinates: Uvec2) -> usize {
+        coordinates.y * self.size.x + coordinates.x
     }
 
     fn set(&mut self, coordinates: Uvec2, node: CellNode) {
-        self.nodes[coordinates.y * self.size.x + coordinates.x] = Option::Some(node);
+        let idx = self.index(coordinates);
+        self.nodes[idx] = Some(node);
     }
 
     pub fn get(&self, coordinates: Uvec2) -> &CellNode {
-        let value: Option<&CellNode> = self.nodes[coordinates.y * self.size.x + coordinates.x].as_ref();
-        match value {
-            Option::None => panic!("Accessed Value is None!"),
-            Option::Some(v) => v,
-        }
+        self.nodes[self.index(coordinates)]
+            .as_ref()
+            .expect("accessed spanning tree node before initialization")
     }
 
     pub fn build(&mut self) {
         let mut rng = rand::thread_rng();
-        let start_x = rng.gen_range(0..self.size.x);
-        let start_y = rng.gen_range(0..self.size.y);
-        let start_coordinates: Uvec2 = Uvec2 { x: start_x, y: start_y };
-        self.set(start_coordinates, CellNode::new(start_coordinates));
-        let mut items: usize = 1;
-        while items < self.length {
-            let neighbors: Vec<Neighbor> = self.find_current_neighbors();
-            let choice = neighbors.choose(&mut rng);
-            if let Option::Some(nref) = choice {
-                let from_idx = nref.from;
-                let to_coord = nref.to;
-                let mut to_node = CellNode::new(to_coord);
-            
-                {
-                    let from_node = self.nodes[from_idx].as_mut().unwrap();
-                    from_node.add_edge(to_coord);
-                }
-            
-                let from_coord = {
-                    let from_node = self.nodes[from_idx].as_ref().unwrap();
-                    from_node.coordinates
-                };
-                to_node.add_edge(from_coord);
-            
-                self.set(to_coord, to_node);
-            }
-            else {
-                panic!("No Neighbors Found!");
-            }
-            items += 1;
-        }
-    }
+        let start = Uvec2 {
+            x: rng.gen_range(0..self.size.x),
+            y: rng.gen_range(0..self.size.y),
+        };
 
-    fn find_current_neighbors(&mut self) -> Vec<Neighbor> {
-        let mut neighbors: Vec<Neighbor> = vec![];
-        self.set_visited();
-        for i in 0..self.nodes.len() {
-            let node = &self.nodes[i];
-            if let Option::Some(nref) = node.as_ref() {
-                let visible: Vec<Uvec2> = nref.neighbors(self.size);
-                for n in visible {
-                    let idx = n.y * self.size.x + n.x;
-                    if !self.visited[idx] {
-                        neighbors.push(Neighbor { from: i, to: n });
-                        self.visited[idx] = true;
-                    }
+        let mut in_frontier = vec![false; self.size.x * self.size.y];
+        let mut frontier = Vec::new();
+
+        self.set(start, CellNode::new(start));
+        in_frontier[self.index(start)] = true;
+        for neighbor in Self::grid_neighbors(start, self.size) {
+            in_frontier[self.index(neighbor)] = true;
+            frontier.push(neighbor);
+        }
+
+        while !frontier.is_empty() {
+            let pick = rng.gen_range(0..frontier.len());
+            let to_coord = frontier.swap_remove(pick);
+
+            let from_coord = Self::grid_neighbors(to_coord, self.size)
+                .filter(|&n| self.nodes[self.index(n)].is_some())
+                .choose(&mut rng)
+                .expect("frontier cell must have at least one neighbor in tree");
+
+            let from_idx = self.index(from_coord);
+            self.nodes[from_idx].as_mut().unwrap().add_edge(to_coord);
+
+            let mut to_node = CellNode::new(to_coord);
+            to_node.add_edge(from_coord);
+            self.set(to_coord, to_node);
+
+            for neighbor in Self::grid_neighbors(to_coord, self.size) {
+                let n_idx = self.index(neighbor);
+                if !in_frontier[n_idx] {
+                    in_frontier[n_idx] = true;
+                    frontier.push(neighbor);
                 }
             }
         }
-        neighbors
     }
 
-    fn set_visited(&mut self) {
-        for (i, node) in self.nodes.iter().enumerate() {
-            self.visited[i] = node.is_some();
-        }
+    fn grid_neighbors(pos: Uvec2, size: Uvec2) -> impl Iterator<Item = Uvec2> {
+        Direction::ALL
+            .into_iter()
+            .filter_map(move |d| pos.add_delta(d, &size))
     }
 
     #[allow(dead_code)]
     pub fn print(&self) {
-        let mut count = 0;
-        for op in &self.nodes {
-            let node = match op {
-                Option::None => &CellNode::new(Uvec2 { x: self.size.x + 100, y: self.size.y + 100 }),
-                Option::Some(x) => x,
-            };
-            let mut v: Vec<bool> = Vec::new();
-            for d in Direction::ALL {
-                let b = match node.get_coordinates().add_delta(d, &self.size) {
-                    Option::None => false,
-                    Option::Some(pos) => node.has_edge(&pos),
-                };
-                v.push(b);
-            }
+        for (count, op) in self.nodes.iter().enumerate() {
+            let c = match op {
+                None => ' ',
+                Some(node) => {
+                    let mut v = Vec::with_capacity(4);
+                    for d in Direction::ALL {
+                        let b = match node.coordinates.add_delta(d, &self.size) {
+                            None => false,
+                            Some(pos) => node.has_edge(&pos),
+                        };
+                        v.push(b);
+                    }
 
-            let c = match v.as_slice() {
-                [false, false, false, false] => ' ',
-                [false, false, false, true] => '╷',
-                [false, false, true, false] => '╵',
-                [false, false, true, true] => '│',
-                [false, true, false, false] => '╴',
-                [false, true, false, true] => '┐',
-                [false, true, true, false] => '┘',
-                [false, true, true, true] => '┤',
-                [true, false, false, false] => '╶',
-                [true, false, false, true] => '┌',
-                [true, false, true, false] => '└',
-                [true, false, true, true] => '├',
-                [true, true, false, false] => '─',
-                [true, true, false, true] => '┬',
-                [true, true, true, false] => '┴',
-                [true, true, true, true] => '┼',
-                _ => unreachable!(),
+                    match v.as_slice() {
+                        [false, false, false, false] => ' ',
+                        [false, false, false, true] => '╷',
+                        [false, false, true, false] => '╵',
+                        [false, false, true, true] => '│',
+                        [false, true, false, false] => '╴',
+                        [false, true, false, true] => '┐',
+                        [false, true, true, false] => '┘',
+                        [false, true, true, true] => '┤',
+                        [true, false, false, false] => '╶',
+                        [true, false, false, true] => '┌',
+                        [true, false, true, false] => '└',
+                        [true, false, true, true] => '├',
+                        [true, true, false, false] => '─',
+                        [true, true, false, true] => '┬',
+                        [true, true, true, false] => '┴',
+                        [true, true, true, true] => '┼',
+                        _ => unreachable!(),
+                    }
+                }
             };
-            print!("{}", c);
+            print!("{c}");
             if count % self.size.x == self.size.x - 1 {
-                print!("\n");
+                println!();
             }
-
-            count += 1;
         }
     }
-}
-
-struct Neighbor {
-    pub from: usize,
-    pub to: Uvec2,
 }
 
 #[derive(Clone)]
@@ -303,30 +272,62 @@ struct CellNode {
 }
 
 impl CellNode {
-    pub fn new(coordinates: Uvec2) -> Self {
-        Self { coordinates: coordinates, edges: vec![] }
+    fn new(coordinates: Uvec2) -> Self {
+        Self { coordinates, edges: Vec::with_capacity(4) }
     }
 
-    pub fn neighbors(&self, size: Uvec2) -> Vec<Uvec2> {
-        let mut neighbors = vec![];
-        for d in Direction::ALL {
-            match self.coordinates.add_delta(d, &size) {
-                Option::None => continue,
-                Option::Some(pos) => neighbors.push(pos),
-            }
-        }
-        neighbors
-    }
-
-    pub fn add_edge(&mut self, to: Uvec2) {
+    fn add_edge(&mut self, to: Uvec2) {
         self.edges.push(to);
     }
 
-    pub fn has_edge(&self, to: &Uvec2) -> bool {
+    fn has_edge(&self, to: &Uvec2) -> bool {
         self.edges.iter().any(|edge| edge == to)
     }
+}
 
-    pub fn get_coordinates(&self) -> Uvec2 {
-        self.coordinates
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_valid_cycle(width: usize, height: usize) {
+        let size = Uvec2 { x: width, y: height };
+        let mut hamilton = Hamilton::new(size);
+        hamilton.build();
+
+        let total = width * height;
+        let mut positions = vec![None; total];
+        for y in 0..height {
+            for x in 0..width {
+                let pos = Uvec2 { x, y };
+                let member = hamilton.get_member(pos);
+                assert!(member < total, "member index out of bounds");
+                assert!(positions[member].is_none(), "duplicate member index {member}");
+                positions[member] = Some(pos);
+            }
+        }
+
+        for i in 0..total {
+            let a = positions[i].unwrap();
+            let b = positions[(i + 1) % total].unwrap();
+            let manhattan = a.x.abs_diff(b.x) + a.y.abs_diff(b.y);
+            assert_eq!(manhattan, 1, "non-adjacent step from {a:?} to {b:?}");
+        }
+    }
+
+    #[test]
+    fn builds_valid_hamiltonian_cycles() {
+        assert_valid_cycle(2, 2);
+        assert_valid_cycle(6, 4);
+        assert_valid_cycle(40, 20);
+    }
+
+    #[test]
+    fn cycle_distance_wraps_without_off_by_one() {
+        let mut hamilton = Hamilton::new(Uvec2 { x: 4, y: 4 });
+        hamilton.build();
+        assert_eq!(hamilton.cycle_distance(5, 5), 0);
+        assert_eq!(hamilton.cycle_distance(5, 8), 3);
+        assert_eq!(hamilton.cycle_distance(15, 0), 1);
+        assert_eq!(hamilton.cycle_distance(14, 2), 4);
     }
 }

@@ -38,13 +38,13 @@ impl Uvec2 {
     pub fn add_delta(&self, delta: Direction, size: &Uvec2) -> Option<Uvec2> {
         let d = delta.to_vec();
         let x = self.x as i32 + d.x;
-        let y: i32 = self.y as i32 + d.y;
+        let y = self.y as i32 + d.y;
         if x < 0 || x >= size.x as i32 || y < 0 || y >= size.y as i32 {
             return None;
         }
         Some(Uvec2 {
             x: x as usize,
-            y: y as usize, 
+            y: y as usize,
         })
     }
 }
@@ -130,37 +130,13 @@ impl Direction {
 
 #[derive(Clone)]
 pub struct BodySegment {
-    coordinates: Uvec2,
-    from:        Direction,
-    to:          Direction,
+    pub coordinates: Uvec2,
+    pub from: Direction,
+    pub to: Direction,
 }
 
 impl BodySegment {
     pub fn new(coordinates: Uvec2, from: Direction, to: Direction) -> Self {
-        Self { coordinates: coordinates, from: from, to: to } 
-    }
-
-    pub fn get_coordinates(&self) -> Uvec2 {
-        self.coordinates
-    }
-
-    pub fn get_from(&self) -> Direction {
-        self.from
-    }
-
-    pub fn get_to(&self) -> Direction {
-        self.to
-    }
-
-    pub fn set_coordinates(&mut self, coordinates: Uvec2) {
-        self.coordinates = coordinates;
-    }
-
-    pub fn set_from(&mut self, from: Direction) {
-        self.from = from;
-    }
-
-    pub fn set_to(&mut self, to: Direction) {
-        self.to = to;
+        Self { coordinates, from, to }
     }
 }

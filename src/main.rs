@@ -1,23 +1,57 @@
-use std::{io, process::ExitCode};
+use std::{
+    io,
+    process::ExitCode,
+    time::Instant,
+};
 
 use crossterm::{
-    event::{self, Event, KeyCode},
-    execute,
-    terminal::{enable_raw_mode, disable_raw_mode, size, EnterAlternateScreen, LeaveAlternateScreen, Clear, ClearType},
     cursor::{Hide, Show},
-    style::{Color},
+    event::{self, Event, KeyCode, KeyModifiers},
+    execute,
+    style::Color,
+    terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode, size,
+    },
 };
 
 mod args;
-mod utility;
-mod world;
 mod hamilton;
 mod snake_hamilton;
-use world::{World, GameState};
+mod utility;
+mod world;
+use world::{GameState, World};
+
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn enter() -> io::Result<Self> {
+        enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        if let Err(e) = execute!(stdout, Hide, EnterAlternateScreen, Clear(ClearType::All)) {
+            let _ = disable_raw_mode();
+            return Err(e);
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show, LeaveAlternateScreen);
+        let _ = disable_raw_mode();
+    }
+}
+
+fn is_quit_key(code: KeyCode, modifiers: KeyModifiers) -> bool {
+    code == KeyCode::Char('q')
+        || (code == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL))
+}
 
 fn main() -> ExitCode {
     // ============================================ Parse Arguments ============================================
-    let args: args::Args = match args::parse(std::env::args().skip(1)) {
+    let args = match args::parse(std::env::args().skip(1)) {
         Ok(args::Parsed::Run(a)) => a,
         Ok(args::Parsed::Help) => {
             print!("{}", args::USAGE);
@@ -39,62 +73,67 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: args::Args) -> Result<(), io::Error> {
+fn run(args: args::Args) -> io::Result<()> {
     let (w, h) = size()?;
-    enable_raw_mode()?;
+    let width = (w as usize) & !1;
+    let height = (h as usize) & !1;
+    if width < 2 || height < 2 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("terminal too small ({w}x{h}), need at least 2x2"),
+        ));
+    }
+
+    let terminal = TerminalGuard::enter()?;
     let mut stdout = io::stdout();
-    execute!(stdout, Hide)?;
-    execute!(stdout, EnterAlternateScreen)?;
-    execute!(stdout, Clear(ClearType::All)).unwrap();
 
     // ============================================ Hyperparameters ============================================
     let step_delay = args.step_delay;
-    let n_parts: usize = 3;
-    let color_snake: Color = Color::Green;
-    let color_food:  Color = Color::Yellow;
-    let color_reset: Color = Color::Reset;
-    let auto_replay: bool = args.auto_replay;
+    let n_parts = 3;
+    let color_snake = Color::Green;
+    let color_food = Color::Yellow;
+    let color_reset = Color::Reset;
+    let auto_replay = args.auto_replay;
     // =========================================================================================================
 
     // ============================================== Build World ==============================================
-    let width:  usize = if w  % 2 == 0 { w  as usize}  else { (w - 1) as usize};
-    let height: usize = if h % 2 == 0 { h  as usize} else { (h - 1) as usize};
-    assert!(width  >= 2, "width too small!");
-    assert!(height >= 2, "height too small!");
-    let mut world: World = World::new(width, height, n_parts, color_snake, color_food, color_reset);
+    let mut world = World::new(width, height, n_parts, color_snake, color_food, color_reset)?;
     // =========================================================================================================
-    
+
     // =============================================== Game Loop ===============================================
-    let final_state: GameState;
-    loop {
+    let final_state = loop {
         // simulation step
-        let state: GameState = world.simulation_step();
+        let state = world.simulation_step()?;
         if state != GameState::Running {
-            execute!(stdout, Clear(ClearType::All)).unwrap();
+            execute!(stdout, Clear(ClearType::All))?;
             if auto_replay {
-                world = World::new(width, height, n_parts, color_snake, color_food, color_reset);
+                world = World::new(width, height, n_parts, color_snake, color_food, color_reset)?;
+            } else {
+                break state;
             }
-            else {
-                final_state = state;
+        }
+
+        // handle input until the next step deadline
+        let deadline = Instant::now() + step_delay;
+        let mut interrupted = false;
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            if !event::poll(remaining)? {
+                break;
+            }
+            if let Event::Key(key) = event::read()?
+                && is_quit_key(key.code, key.modifiers)
+            {
+                interrupted = true;
                 break;
             }
         }
-
-        // handle input
-        if event::poll(step_delay)? {
-            if let Event::Key(key) = event::read()? {
-                if key.code == KeyCode::Char('q') {
-                    final_state = GameState::Interrupt;
-                    break;
-                }
-            }
+        if interrupted {
+            break GameState::Interrupt;
         }
-    }
+    };
     // =========================================================================================================
 
-    disable_raw_mode()?;
-    execute!(stdout, LeaveAlternateScreen)?;
-    execute!(stdout, Show)?;
+    drop(terminal);
     println!("Game ended by {:?}.", final_state);
     Ok(())
 }
